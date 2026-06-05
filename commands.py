@@ -12,28 +12,6 @@ user_router = Router()
 # Динамический путь: на сервере Railway прочитает переменную, на ПК создаст локально
 DB_PATH = os.getenv("DATABASE_URL", "database.db")
 
-# ФУНКЦИЯ ИНИЦИАЛИЗАЦИИ БАЗЫ ДАННЫХ (Создает таблицу, если её нет)
-async def init_db():
-    try:
-        async with aiosqlite.connect(DB_PATH) as db:
-            await db.execute("""
-                CREATE TABLE IF NOT EXISTS tg_users (
-                    user_id INTEGER PRIMARY KEY,
-                    username TEXT,
-                    first_name TEXT,
-                    last_name TEXT,
-                    language_code TEXT DEFAULT 'en',
-                    is_premium INTEGER DEFAULT 0,
-                    premium_status TEXT,
-                    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
-                    updated_at TEXT DEFAULT CURRENT_TIMESTAMP
-                )
-            """)
-            await db.commit()
-            logging.info("База данных и таблица tg_users успешно проверены/созданы.")
-    except Exception as e:
-        logging.error(f"Критическая ошибка при инициализации БД: {e}")
-
 async def get_user_language(user_id: int) -> str:
     try:
         async with aiosqlite.connect(DB_PATH) as db:
@@ -57,9 +35,6 @@ async def cmd_start(message: types.Message):
     is_premium = 1 if user.is_premium else 0
 
     try:
-        # Автоматически создаем таблицу при первом /start, если её ещё нет
-        await init_db()
-
         async with aiosqlite.connect(DB_PATH) as db:
             # 1. Сначала добавляем или обновляем пользователя в БД
             await db.execute("""
@@ -96,9 +71,6 @@ async def cmd_help(message: types.Message):
 async def cmd_language(message: Message):
     user_id = message.from_user.id
     
-    # Перед проверкой языка убедимся, что таблица существует
-    await init_db()
-    
     user_lang = await get_user_language(user_id)
     text_provider = config.LOCALIZATION[user_lang]
     
@@ -120,7 +92,7 @@ async def process_set_language(callback: CallbackQuery):
     
     try:
         async with aiosqlite.connect(DB_PATH) as db:
-            # 1. Обновляем данные (используем user_id)
+            # 1. Обновляем данные
             await db.execute("""
                 UPDATE tg_users 
                 SET language_code = ?, updated_at = CURRENT_TIMESTAMP 
