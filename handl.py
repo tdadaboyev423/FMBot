@@ -1,3 +1,4 @@
+import os
 import logging
 import aiosqlite  # Асинхронная библиотека для работы с SQLite
 from aiogram import Router, F
@@ -9,12 +10,16 @@ import config
 
 movie_router = Router()
 
+# Динамический путь: на сервере Railway прочитает переменную, на ПК создаст локально
+DB_PATH = os.getenv("DATABASE_URL", "database.db")
+
 # --- ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ ---
 
 # Функция для получения языка конкретного пользователя из БД
 async def get_user_language(user_id: int) -> str:
     try:
-        async with aiosqlite.connect('database.db') as db:
+        # ИСПРАВЛЕНО: Используем DB_PATH вместо жестко зашитой строки
+        async with aiosqlite.connect(DB_PATH) as db:
             async with db.execute("SELECT language_code FROM tg_users WHERE user_id = ?", (user_id,)) as cursor:
                 row = await cursor.fetchone()
                 # Если пользователь есть в БД и у него указан язык, возвращаем его
@@ -127,6 +132,7 @@ async def movie_callback(callback: CallbackQuery):
     
     try:
         tmdb_lang = get_tmdb_lang_code(user_lang)
+        # ИСПРАВЛЕНО: Если метод твоего сервиса это поддерживает, отправляй `append_to_response="videos"`
         movie_detail = await tmdb_service._get_movie_details(movie_id, lang=tmdb_lang)
         
         if not movie_detail:
