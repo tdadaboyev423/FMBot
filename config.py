@@ -3,13 +3,22 @@
 import os
 from dotenv import load_dotenv
 
-# Эта команда находит файл .env и загружает его переменные в память системы
-load_dotenv()
+# Пытаемся загрузить .env, если он есть (для ПК). 
+# Если его нет (как на сервере), ignore_errors=True не даст коду запнуться
+load_dotenv(override=True)
 
-# Теперь считываем переменные из системы
+# Считываем переменные. Если os.getenv вернул None, значит Railway еще не применил переменные
 BOT_TOKEN = os.getenv("BOT_TOKEN")
 TMDB_API_KEY = os.getenv("TMDB_API_KEY")
 TMDB_BASE_URL = os.getenv("TMDB_BASE_URL")
+
+# Для полной уверенности: если после load_dotenv() переменная осталась пустой,
+# мы жестко берем её напрямую из окружения среды Railway
+if not BOT_TOKEN:
+    import environ
+    BOT_TOKEN = os.environ.get("BOT_TOKEN")
+    TMDB_API_KEY = os.environ.get("TMDB_API_KEY")
+    TMDB_BASE_URL = os.environ.get("TMDB_BASE_URL")
 
 
 USER_LANGUAGE_PREFERENCE = "uz"

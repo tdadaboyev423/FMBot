@@ -1,3 +1,4 @@
+import os
 import aiosqlite
 import logging
 from aiogram import Router, types, F
@@ -8,16 +9,41 @@ import config
 
 user_router = Router()
 
+# Динамический путь: на сервере Railway прочитает переменную, на ПК создаст локально
+DB_PATH = os.getenv("DATABASE_URL", "database.db")
+
+# ФУНКЦИЯ ИНИЦИАЛИЗАЦИИ БАЗЫ ДАННЫХ (Создает таблицу, если её нет)
+async def init_db():
+    try:
+        async with aiosqlite.connect(DB_PATH) as db:
+            await db.execute("""
+                CREATE TABLE IF NOT EXISTS tg_users (
+                    user_id INTEGER PRIMARY KEY,
+                    username TEXT,
+                    first_name TEXT,
+                    last_name TEXT,
+                    language_code TEXT DEFAULT 'en',
+                    is_premium INTEGER DEFAULT 0,
+                    premium_status TEXT,
+                    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
+            await db.commit()
+            logging.info("База данных и таблица tg_users успешно проверены/созданы.")
+    except Exception as e:
+        logging.error(f"Критическая ошибка при инициализации БД: {e}")
+
 async def get_user_language(user_id: int) -> str:
     try:
-        async with aiosqlite.connect('database.db') as db:
+        async with aiosqlite.connect(DB_PATH) as db:
             async with db.execute("SELECT language_code FROM tg_users WHERE user_id = ?", (user_id,)) as cursor:
                 row = await cursor.fetchone()
                 if row and row[0]:
                     return row[0]
-    except Exception:
-        pass
-    return "ru"  #  Язык по умолчанию, если пользователя еще нет в БД
+    except Exception as e:
+        logging.error(f"Ошибка в get_user_language: {e}")
+    return "ru"  # Язык по умолчанию
 
 @user_router.message(Command("start"))
 async def cmd_start(message: types.Message):
@@ -27,13 +53,14 @@ async def cmd_start(message: types.Message):
     first_name = user.first_name
     last_name = user.last_name
     
-    # Берем стандартный языковой код Телеграма у юзера (обычно 'ru', 'en' или 'uz')
-    # Если язык в ТГ другой (например 'tr'), ставим базовый 'ru'
     default_lang = user.language_code if user.language_code in ["uz", "ru", "en"] else "ru"
-    is_premium = user.is_premium or False
+    is_premium = 1 if user.is_premium else 0
 
     try:
-        async with aiosqlite.connect('database.db') as db:
+        # Автоматически создаем таблицу при первом /start, если её ещё нет
+        await init_db()
+
+        async with aiosqlite.connect(DB_PATH) as db:
             # 1. Сначала добавляем или обновляем пользователя в БД
             await db.execute("""
                 INSERT INTO tg_users (user_id, username, first_name, last_name, language_code, is_premium)
@@ -47,16 +74,10 @@ async def cmd_start(message: types.Message):
             """, (user_id, username, first_name, last_name, default_lang, is_premium))
             await db.commit()
             
-            # 2. Достаем актуальный язык (если он уже менял его кнопками, вернется выбранный им язык)
+            # 2. Достаем актуальный язык
             async with db.execute("SELECT language_code FROM tg_users WHERE user_id = ?", (user_id,)) as cursor:
                 row = await cursor.fetchone()
                 user_lang = row[0] if (row and row[0]) else default_lang
-
-            # 3. Достаем всех пользователей для вывода в консоль (как вы просили)
-            # async with db.execute("SELECT * FROM tg_users") as all_cursor:
-            #     all_users = await all_cursor.fetchall()
-            #     print("--- База данных пользователей ---")
-            #     print(all_users)
 
         # 4. Отправляем локализованное приветствие
         text_provider = config.LOCALIZATION[user_lang]
@@ -64,7 +85,6 @@ async def cmd_start(message: types.Message):
                 
     except Exception as e:
         logging.error(f"Ошибка в cmd_start: {e}")
-        # Запасной вариант ответа, если БД сломалась
         await message.answer("Salom! / Привет! / Hello!")
 
 @user_router.message(Command("help"))
@@ -76,7 +96,9 @@ async def cmd_help(message: types.Message):
 async def cmd_language(message: Message):
     user_id = message.from_user.id
     
-    # Получаем текущий язык пользователя из БД, чтобы показать меню на правильном языке
+    # Перед проверкой языка убедимся, что таблица существует
+    await init_db()
+    
     user_lang = await get_user_language(user_id)
     text_provider = config.LOCALIZATION[user_lang]
     
@@ -91,36 +113,33 @@ async def cmd_language(message: Message):
     await message.answer(text_provider["choose_lang"], reply_markup=keyboard)
 
 # ОБРАБОТКА НАЖАТИЯ НА КНОПКУ СМЕНЫ ЯЗЫКА 
-# ОБРАБОТКА НАЖАТИЯ НА КНОПКУ СМЕНЫ ЯЗЫКА 
 @user_router.callback_query(F.data.startswith("setlang_"))
 async def process_set_language(callback: CallbackQuery):
     chosen_lang = callback.data.split("_")[1]  # 'uz', 'ru' или 'en'
-    user_id = callback.from_user.id  # ID того, кто нажал на кнопку
+    user_id = callback.from_user.id
     
-    # ОБНОВЛЯЕМ ЯЗЫК В БАЗЕ ДАННЫХ И СРАЗУ ПОЛУЧАЕМ ОБНОВЛЕННУЮ СТРОКУ
-    async with aiosqlite.connect('database.db') as db:
-        # 1. Обновляем данные
-        await db.execute("""
-            UPDATE tg_users 
-            SET language_code = ?, updated_at = CURRENT_TIMESTAMP 
-            WHERE user_id = ?
-        """, (chosen_lang, user_id))
-        await db.commit()
-        
-        # 2. Делаем выборку всей строки пользователя
-        async with db.execute("SELECT * FROM tg_users WHERE user_id = ?", (user_id,)) as cursor:
-            user_row = await cursor.fetchone()
+    try:
+        async with aiosqlite.connect(DB_PATH) as db:
+            # 1. Обновляем данные (используем user_id)
+            await db.execute("""
+                UPDATE tg_users 
+                SET language_code = ?, updated_at = CURRENT_TIMESTAMP 
+                WHERE user_id = ?
+            """, (chosen_lang, user_id))
+            await db.commit()
             
-            # 3. Печатаем в консоль в формате списка с кортежем, как вы просили:
-            print([user_row])
-    
-    # Берем тексты локализации локально
-    text_provider = config.LOCALIZATION[chosen_lang]
-    
-    await callback.answer()
-    await callback.message.edit_text(text_provider["set_lang"])
-
-# @user_router.message()
-# async def echo(message: types.Message):
-#     await message.answer(f"Ты написал:\n{message.text}")
-#     print(echo.message)
+            # 2. Делаем выборку всей строки пользователя
+            async with db.execute("SELECT * FROM tg_users WHERE user_id = ?", (user_id,)) as cursor:
+                user_row = await cursor.fetchone()
+                
+                # 3. Печатаем в консоль в формате списка с кортежем
+                print([user_row])
+        
+        text_provider = config.LOCALIZATION[chosen_lang]
+        
+        await callback.answer()
+        await callback.message.edit_text(text_provider["set_lang"])
+        
+    except Exception as e:
+        logging.error(f"Ошибка в process_set_language: {e}")
+        await callback.answer("Ошибка смены языка / Tilni o'zgartirishda xatolik")
