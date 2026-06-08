@@ -2,6 +2,7 @@ import asyncio
 import os
 import aiosqlite
 from aiogram import Bot, Dispatcher
+from aiogram.types import BotCommand
 
 import config
 from commands import user_router
@@ -28,6 +29,14 @@ async def init_db():
         """)
         await db.commit()
     print("=== БАЗА ДАННЫХ И ТАБЛИЦА TG_USERS ПРОВЕРЕНЫ ===")
+
+async def set_main_menu(bot: Bot):
+    main_menu_commands = [
+        BotCommand(command="start", description="Start the bot / Restart"),
+        BotCommand(command="help", description="Help and guide"),
+        BotCommand(command="language", description="Change language")
+    ]
+    await bot.set_my_commands(main_menu_commands)
 
 async def main():
     # 1. Сначала ГАРАНТИРОВАННО создаем таблицу

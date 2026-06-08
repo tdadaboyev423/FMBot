@@ -1,0 +1,9 @@
+railway
+mysql://root:DCwFRFtxhMdcHgoTPkFMRYOURwbakNjj@acela.proxy.rlwy.net:52879/railway
+DCwFRFtxhMdcHgoTPkFMRYOURwbakNjj
+mysql://root:DCwFRFtxhMdcHgoTPkFMRYOURwbakNjj@mysql.railway.internal:3306/railway
+railway
+mysql.railway.internal
+DCwFRFtxhMdcHgoTPkFMRYOURwbakNjj
+3306
+root

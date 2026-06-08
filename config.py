@@ -16,6 +16,9 @@ USER_LANGUAGE_PREFERENCE = "uz"
 
 LOCALIZATION = {
     "uz": {
+        "start_comm": "Запустить бота / Перезапустить",
+        "lang_comm": "Помощь и руководство",
+        "help_comm": "Сменить язык / Change language",
         "start_text": "Salom!\n\nMenga kino nomini yuboring.\nMisol:\nInterstellar, Avatar, Batman",
         "set_lang": "🇺🇿 Til muvaffaqiyatli o'rnatildi! Endi kino nomini yuborishingiz mumkin.",
         "choose_lang": "🌍 Iltimos, tilingizni tanlang:",
